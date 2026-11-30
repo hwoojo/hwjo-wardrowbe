@@ -317,7 +317,9 @@ class AIService:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
-    def _preprocess_image(self, image_path: str | Path) -> str:
+    def _preprocess_image(
+        self, image_path: str | Path | io.BytesIO, *, max_size: int = 512, quality: int = 85
+    ) -> str:
         """
         Preprocess image for AI analysis.
         Returns base64-encoded JPEG string.
@@ -331,12 +333,11 @@ class AIService:
             img = ImageOps.exif_transpose(img)
 
             # Resize to max 512x512 for faster AI processing
-            max_size = 512
             img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
 
             # Convert to JPEG bytes
             buffer = io.BytesIO()
-            img.save(buffer, format="JPEG", quality=85)
+            img.save(buffer, format="JPEG", quality=quality)
             buffer.seek(0)
 
             return base64.b64encode(buffer.read()).decode("utf-8")
@@ -679,14 +680,15 @@ class AIService:
             raise error or RuntimeError("AI returned nothing usable")
         return parse_detection(content)
 
-
-    async def read_care_label(self, image_path: str | Path, locale: str)-> str | None: 
+    async def read_care_label(self, image_path: str | Path, locale: str) -> str | None:
         """Ask the vision model read care label and consider how to care that garment
-           Returns None when the label is missing or unreadable
+        Returns None when the label is missing or unreadable
         """
         # PIL preprocessing is CPU-bound and synchronous; run off the event loop so
         # concurrent tagging jobs don't stall each other's in-flight HTTP reads.
-        image_base64 = await asyncio.to_thread(self._preprocess_image, image_path)
+        image_base64 = await asyncio.to_thread(
+            self._preprocess_image, image_path, max_size=1280, quality=96
+        )
 
         messages_desc = [
             {
@@ -726,7 +728,7 @@ class AIService:
                 return None
             return description
         raise description_error or RuntimeError("AI returned no usable response")
-        
+
     async def check_health(self) -> dict:
         """Check health of all configured AI endpoints."""
         endpoints_health = []
